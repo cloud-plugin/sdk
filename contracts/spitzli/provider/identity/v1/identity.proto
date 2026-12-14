@@ -1,5 +1,6 @@
 syntax = "proto3";
 
+// Contracts for external identity administration and directory providers.
 package spitzli.provider.identity.v1;
 
 import "spitzli/provider/common/v1/common.proto";
@@ -8,16 +9,32 @@ import "spitzli/provider/common/v1/common.proto";
 // independent capabilities. This service does not issue Cloud identities or
 // permissions, and never receives a customer or Staff access token.
 service IdentityProvider {
+  // Identify the provider contract, trusted issuer, and available capabilities.
   rpc Describe(DescribeRequest) returns (Description);
+  // List supported setting groups, scopes, fields, and available choices.
   rpc Catalog(CatalogRequest) returns (.spitzli.provider.identity.v1.Catalog);
+  // Return the current value and revision of a setting in the requested scope.
   rpc ReadSetting(SettingKey) returns (SettingSnapshot);
+  // Apply or reset a setting after verifying its expected revision.
   rpc ChangeSetting(ChangeSettingRequest) returns (SettingSnapshot);
+  // Return a page of organizations accessible to the configured provider.
   rpc ListOrganizations(ListOrganizationsRequest) returns (OrganizationPage);
+  // Read one organization using the provider-issued external ID.
   rpc GetOrganization(OrganizationRef) returns (ExternalOrganization);
+  // Provision an organization idempotently using the supplied provisioning key.
   rpc EnsureOrganization(EnsureOrganizationRequest) returns (ExternalOrganization);
+  // Check whether this provider installation enables organization invitations.
+  rpc CheckOrganizationAccountInvitations(DescribeRequest) returns (OrganizationAccountInvitationSupport);
+  // Prepare an organization and its first ordinary account. When requested,
+  // issue an invitation to that account without verifying its email in advance.
+  rpc InviteOrganizationAccount(InviteOrganizationAccountRequest) returns (OrganizationAccountInvitation);
+  // Read a directory account by its immutable provider-issued subject.
   rpc GetAccount(AccountRef) returns (DirectoryMember);
+  // Return a page of directory members in the requested organization.
   rpc ListOrganizationMembers(ListMembersRequest) returns (MemberPage);
+  // Return a page of groups when the provider supports group discovery.
   rpc ListOrganizationGroups(ListGroupsRequest) returns (GroupPage);
+  // Return a page of members of a group in the requested organization.
   rpc ListGroupMembers(ListGroupMembersRequest) returns (MemberPage);
 }
 
@@ -95,6 +112,25 @@ message ExternalOrganization {
 message OrganizationPage {
   repeated ExternalOrganization organizations = 1;
   string next_cursor = 2;
+}
+
+message OrganizationAccountInvitationSupport {}
+
+message InviteOrganizationAccountRequest {
+  // Stable key for the organization and account. A retry must reuse the inputs.
+  string provisioning_key = 1;
+  string organization_name = 2;
+  string email = 3;
+  string given_name = 4;
+  string family_name = 5;
+  spitzli.provider.common.v1.RequestContext context = 6;
+  // Explicit issuance. A successful call can replace a previously issued code.
+  bool send_invitation = 7;
+}
+
+message OrganizationAccountInvitation {
+  string external_organization_id = 1;
+  string subject = 2;
 }
 
 message EnsureOrganizationRequest {
