@@ -145,7 +145,9 @@ message RemoveOrganizationAccountRequest {
 
 message OrganizationAccountRemoval {
   string external_organization_id = 1;
-  // False when the organization had already been removed.
+  // False when no organization was observable for this key. Under eventual
+  // consistency this is a snapshot. While an invite for this key may still
+  // commit, callers must not treat false as final and must retry later.
   bool removed = 2;
 }
 
