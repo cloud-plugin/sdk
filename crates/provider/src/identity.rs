@@ -40,6 +40,8 @@ pub enum Error {
     Forbidden,
     #[error("identity provider revision changed")]
     Stale,
+    #[error("verified_account")]
+    VerifiedAccount,
     #[error("identity provider reported a conflict")]
     Conflict,
     #[error("identity provider is unavailable")]
@@ -209,6 +211,10 @@ impl<P: Provider> Grpc<P> {
     }
 }
 
+const REASON: &str = "spitzli-reason";
+const VERIFIED_ACCOUNT: &str = "verified_account";
+const REMOVAL_READ_UNAVAILABLE: &str = "removal_read_unavailable";
+
 fn decode<T: Valid>(
     response: Result<Response<T>, Status>,
     mutation: bool,
@@ -221,16 +227,26 @@ fn decode<T: Valid>(
         Error::Unavailable
     };
     let value = response
-        .map_err(|status| match status.code() {
-            Code::InvalidArgument => Error::Invalid,
-            Code::OutOfRange => Error::Rejected,
-            Code::NotFound => Error::NotFound,
-            Code::PermissionDenied => Error::Forbidden,
-            Code::FailedPrecondition => Error::Stale,
-            Code::AlreadyExists => Error::Conflict,
-            Code::Unimplemented => Error::Unsupported,
-            Code::Aborted => Error::Uncertain,
-            _ => fallback,
+        .map_err(|status| {
+            let reason = status.metadata().get(REASON).and_then(|v| v.to_str().ok());
+            match (status.code(), reason) {
+                (Code::FailedPrecondition, Some(VERIFIED_ACCOUNT)) if T::REMOVAL => {
+                    Error::VerifiedAccount
+                }
+                // A transport failure during a write still has an uncertain outcome.
+                (Code::Unavailable, Some(REMOVAL_READ_UNAVAILABLE)) if T::REMOVAL => {
+                    Error::Unavailable
+                }
+                (Code::InvalidArgument, _) => Error::Invalid,
+                (Code::OutOfRange, _) => Error::Rejected,
+                (Code::NotFound, _) => Error::NotFound,
+                (Code::PermissionDenied, _) => Error::Forbidden,
+                (Code::FailedPrecondition, _) => Error::Stale,
+                (Code::AlreadyExists, _) => Error::Conflict,
+                (Code::Unimplemented, _) => Error::Unsupported,
+                (Code::Aborted, _) => Error::Uncertain,
+                _ => fallback,
+            }
         })?
         .into_inner();
     if !value.valid() || reference.is_some_and(|expected| value.external_ref() != Some(expected)) {
@@ -244,7 +260,16 @@ fn encode<T: Valid>(
     mutation: bool,
     reference: Option<&str>,
 ) -> Result<Response<T>, Status> {
-    let value = result.map_err(status)?;
+    let value = result.map_err(|error| {
+        let mut failure = status(error);
+        if T::REMOVAL && error == Error::Unavailable {
+            failure.metadata_mut().insert(
+                REASON,
+                tonic::metadata::MetadataValue::from_static(REMOVAL_READ_UNAVAILABLE),
+            );
+        }
+        failure
+    })?;
     if !value.valid() || reference.is_some_and(|expected| value.external_ref() != Some(expected)) {
         return Err(status(if mutation {
             Error::Uncertain
@@ -262,13 +287,20 @@ fn status(error: Error) -> Status {
         Error::Rejected => Code::OutOfRange,
         Error::NotFound => Code::NotFound,
         Error::Forbidden => Code::PermissionDenied,
-        Error::Stale => Code::FailedPrecondition,
+        Error::Stale | Error::VerifiedAccount => Code::FailedPrecondition,
         Error::Conflict => Code::AlreadyExists,
         Error::Unavailable => Code::Unavailable,
         Error::Unsupported => Code::Unimplemented,
         Error::Uncertain => Code::Aborted,
     };
-    Status::new(code, error.to_string())
+    let mut failure = Status::new(code, error.to_string());
+    if error == Error::VerifiedAccount {
+        failure.metadata_mut().insert(
+            REASON,
+            tonic::metadata::MetadataValue::from_static(VERIFIED_ACCOUNT),
+        );
+    }
+    failure
 }
 
 macro_rules! rpc {
@@ -332,6 +364,7 @@ rpc! {
 }
 
 trait Valid {
+    const REMOVAL: bool = false;
     fn valid(&self) -> bool;
 
     fn external_ref(&self) -> Option<&str> {
@@ -542,6 +575,7 @@ impl Valid for RemoveOrganizationAccountRequest {
 }
 
 impl Valid for OrganizationAccountRemoval {
+    const REMOVAL: bool = true;
     fn valid(&self) -> bool {
         nonempty(&self.external_organization_id, 256)
     }
@@ -631,6 +665,31 @@ mod tests {
     use wire::identity::Capabilities;
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn removal_distinguishes_refusal_and_read_failures_from_uncertain_writes() {
+        let refusal = status(Error::VerifiedAccount);
+        assert_eq!(refusal.code(), tonic::Code::FailedPrecondition);
+        assert_eq!(
+            refusal.metadata().get("spitzli-reason").unwrap(),
+            "verified_account"
+        );
+        for (failure, expected) in [
+            (refusal, Error::VerifiedAccount),
+            (status(Error::Stale), Error::Stale),
+            (
+                encode::<OrganizationAccountRemoval>(Err(Error::Unavailable), true, None)
+                    .unwrap_err(),
+                Error::Unavailable,
+            ),
+            (Status::unavailable("connection lost"), Error::Uncertain),
+        ] {
+            assert_eq!(
+                decode::<OrganizationAccountRemoval>(Err(failure), true, None),
+                Err(expected)
+            );
+        }
+    }
 
     #[derive(Clone, Default)]
     struct Fixture {

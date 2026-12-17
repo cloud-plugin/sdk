@@ -141,6 +141,14 @@ message RemoveOrganizationAccountRequest {
   // Same key as the InviteOrganizationAccount call that created the organization.
   string provisioning_key = 1;
   spitzli.provider.common.v1.RequestContext context = 2;
+  // By default, if any account in the organization has a verified email or
+  // has completed sign-up, the provider MUST change nothing and return
+  // FAILED_PRECONDITION with gRPC metadata spitzli-reason=verified_account.
+  // True asserts an explicit, audited staff decision to allow this removal.
+  // An incomplete account listing must fail with UNAVAILABLE without deletion
+  // even when the caller allows verified accounts. Use spitzli-reason=
+  // removal_read_unavailable for read failures before any write.
+  bool allow_verified_accounts = 3;
 }
 
 message OrganizationAccountRemoval {
