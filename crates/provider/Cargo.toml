@@ -13,6 +13,8 @@ fixture = ["dep:deadpool-postgres", "dep:tokio-postgres"]
 
 [dependencies]
 anyhow.workspace = true
+semver = "1"
+serde.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
 deadpool-postgres = { workspace = true, optional = true }
@@ -23,5 +25,6 @@ tonic.workspace = true
 wire.workspace = true
 
 [dev-dependencies]
+yaml_serde.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true

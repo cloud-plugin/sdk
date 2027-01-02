@@ -18,3 +18,11 @@ Source changes start in [Spitzli Cloud Core](https://github.com/spitzli/cloud) (
 Application and extension authors can import the public Cloud schema from
 [buf.build/spitzli/cloud](https://buf.build/spitzli/cloud), pinned by commit in
 their Buf configuration.
+
+## Release compatibility
+
+Use `provider::registry::target_violations` with the complete proposed set of
+installations and explicit target host versions before applying changes.
+See [the example](crates/provider/tests/compatibility.rs). Service contract
+versions, Core ranges and plugin releases are checked separately. The SDK
+package version is never used as the server version.

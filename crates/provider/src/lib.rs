@@ -19,6 +19,7 @@ use wire::hosting::{
 pub mod fixture;
 pub mod identity;
 pub mod queue;
+pub mod registry;
 
 pub const CONTRACT: &str = "spitzli.provider.hosting.v1.Container";
 pub const PROJECT_SCOPED_CONTRACT: &str = "spitzli.provider.hosting.v1.Container/project-scoped";
